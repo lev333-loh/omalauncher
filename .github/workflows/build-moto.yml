@@ -3,16 +3,154 @@ name: build-m-omalauncher
 on:
   push:
     branches: [personal/m-omalauncher]
+  schedule:
+    - cron: '0 */6 * * *'
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: moto-release
+  cancel-in-progress: false
 
 jobs:
+  sync:
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.sync.outputs.should_build }}
+      ref: ${{ steps.sync.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: personal/m-omalauncher
+          fetch-depth: 0
+
+      - name: Check and merge upstream release
+        id: sync
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "ref=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          LATEST_TAG=$(curl -fsSL https://api.github.com/repos/SimonSchubert/omalauncher/releases/latest | jq -r '.tag_name')
+          echo "Latest upstream release: $LATEST_TAG"
+          if ! [[ "$LATEST_TAG" =~ ^v[0-9]+(\.[0-9]+)*$ ]]; then
+            echo "Ignoring non-version tag: $LATEST_TAG"
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CURRENT_TAG=$(cat .moto-upstream-tag 2>/dev/null || echo "")
+          echo "Current synced tag: $CURRENT_TAG"
+
+          if [ "$LATEST_TAG" = "$CURRENT_TAG" ]; then
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              echo "Already synced to $LATEST_TAG, rebuilding due to manual dispatch"
+              echo "should_build=true" >> "$GITHUB_OUTPUT"
+              echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+            else
+              echo "Already up to date with $LATEST_TAG"
+              echo "should_build=false" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+
+          git config user.name "m-omalauncher-bot"
+          git config user.email "151901937+lev333-loh@users.noreply.github.com"
+
+          git fetch https://github.com/SimonSchubert/omalauncher.git "refs/tags/$LATEST_TAG:refs/tags/upstream-$LATEST_TAG"
+          set +e
+          git merge --no-commit --no-ff "refs/tags/upstream-$LATEST_TAG"
+          MERGE_RC=$?
+          set -e
+
+          # Keep our Motorola-specific branding/fix files and cleanly reapply patches on upstream-owned files
+          KEEP_OURS=(
+            app/src/main/res/drawable/ic_launcher_foreground.xml
+            app/src/main/res/drawable/ic_launcher_monochrome.xml
+            app/src/main/res/drawable-nodpi/wallpaper_thumbnail.png
+            app/src/main/res/xml/wallpaper.xml
+            .github/workflows/build-moto.yml
+          )
+          for f in "${KEEP_OURS[@]}"; do
+            git checkout --ours -- "$f" 2>/dev/null || true
+            git add "$f" 2>/dev/null || true
+          done
+
+          # Take upstream build.gradle.kts, GitHubRelease.kt, and strings.xml, then reapply our minimal transforms
+          git checkout --theirs -- app/build.gradle.kts app/src/main/kotlin/dev/omalauncher/net/GitHubRelease.kt
+          git checkout --theirs -- 'app/src/main/res/values*/strings.xml' 2>/dev/null || true
+
+          python3 - <<'PY'
+          import glob, re
+
+          # 1. app/build.gradle.kts: package id + numeric versionCode/versionName derived from upstream
+          p = "app/build.gradle.kts"
+          s = open(p, encoding="utf-8").read()
+          m_code = re.search(r'versionCode\s*=\s*(\d+)', s)
+          m_name = re.search(r'versionName\s*=\s*"([^"]+)"', s)
+          assert m_code and m_name, "Could not parse versionCode/versionName from upstream app/build.gradle.kts"
+          up_code = int(m_code.group(1))
+          up_name = m_name.group(1)
+          moto_code = up_code * 100 + 1
+          moto_name = f"{up_name}.1"
+          s = re.sub(r'applicationId\s*=\s*"dev\.omalauncher"', 'applicationId = "dev.omalauncher.moto"', s, count=1)
+          s = re.sub(r'versionCode\s*=\s*\d+', f'versionCode = {moto_code}', s, count=1)
+          s = re.sub(r'versionName\s*=\s*"[^"]+"', f'versionName = "{moto_name}"', s, count=1)
+          open(p, "w", encoding="utf-8").write(s)
+          print(f"Patched build.gradle.kts -> dev.omalauncher.moto {moto_name} ({moto_code})")
+
+          # 2. GitHubRelease.kt: point built-in updater to this fork's releases
+          g = "app/src/main/kotlin/dev/omalauncher/net/GitHubRelease.kt"
+          gs = open(g, encoding="utf-8").read()
+          gs_new = gs.replace(
+              "https://api.github.com/repos/SimonSchubert/omalauncher/releases",
+              "https://api.github.com/repos/lev333-loh/omalauncher/releases",
+          )
+          assert gs_new != gs, "GitHubRelease.kt URL pattern changed upstream"
+          open(g, "w", encoding="utf-8").write(gs_new)
+
+          # 3. strings.xml: rename app_name to m-omalauncher in all locales
+          changed = 0
+          for f in glob.glob("app/src/main/res/values*/strings.xml"):
+              txt = open(f, encoding="utf-8").read()
+              ntxt = txt.replace('<string name="app_name">Omalauncher</string>', '<string name="app_name">m-omalauncher</string>')
+              if ntxt != txt:
+                  open(f, "w", encoding="utf-8").write(ntxt)
+                  changed += 1
+          print(f"Renamed app_name in {changed} strings.xml files")
+          PY
+
+          printf '%s\n' "$LATEST_TAG" > .moto-upstream-tag
+          git add app/build.gradle.kts app/src/main/kotlin/dev/omalauncher/net/GitHubRelease.kt .moto-upstream-tag
+          git add 'app/src/main/res/values*/strings.xml'
+
+          # Fail cleanly if any unexpected conflict remains
+          if [ -n "$(git diff --name-only --diff-filter=U)" ]; then
+            echo "Unresolved merge conflicts:" >&2
+            git diff --name-only --diff-filter=U >&2
+            exit 1
+          fi
+
+          git commit -m "Sync m-omalauncher with upstream $LATEST_TAG"
+          git push origin personal/m-omalauncher
+          echo "should_build=true" >> "$GITHUB_OUTPUT"
+          echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: sync
+    if: needs.sync.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.sync.outputs.ref }}
 
       - uses: actions/setup-java@v6
         with:
@@ -38,13 +176,16 @@ jobs:
         run: scripts/fetch-proot.sh
 
       - uses: actions/cache@v6
+        id: ghostty
         with:
           path: |
+            app/src/main/cpp/ghostty-vt
             build/zig
             ~/.cache/zig
-          key: ghostty-vt-${{ runner.os }}-${{ hashFiles('scripts/fetch-ghostty-vt.sh') }}
+          key: ghostty-vt-out-${{ runner.os }}-${{ hashFiles('scripts/fetch-ghostty-vt.sh') }}
 
       - name: Build libghostty-vt
+        if: steps.ghostty.outputs.cache-hit != 'true'
         run: scripts/fetch-ghostty-vt.sh
 
       - uses: actions/cache@v6
@@ -76,12 +217,31 @@ jobs:
           EOF
 
       - name: Assemble signed foss release APK
+        id: apk
         run: |
           ./gradlew :app:assembleFossRelease
+          VERSION_NAME=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts)
+          UPSTREAM_TAG=$(cat .moto-upstream-tag 2>/dev/null || echo "main")
           cp app/build/outputs/apk/foss/release/app-foss-release.apk m-omalauncher.apk
           ls -lh m-omalauncher.apk
+          echo "version=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "upstream=$UPSTREAM_TAG" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
           name: m-omalauncher-apk
           path: m-omalauncher.apk
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.apk.outputs.tag }}"
+          UPSTREAM="${{ steps.apk.outputs.upstream }}"
+          NOTES="Personal m-omalauncher build based on SimonSchubert/omalauncher ${UPSTREAM} with Motorola PIN lock screen frosted thumbnail fix (#471)."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" m-omalauncher.apk --clobber
+          else
+            gh release create "$TAG" m-omalauncher.apk --title "m-omalauncher $TAG" --notes "$NOTES" --target "${{ needs.sync.outputs.ref }}"
+          fi
