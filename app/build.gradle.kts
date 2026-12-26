@@ -23,7 +23,7 @@ android {
     ndkVersion = shellValue(prootScript, "NDK_VERSION")
 
     defaultConfig {
-        applicationId = "dev.omalauncher"
+        applicationId = "dev.omalauncher.moto"
         versionCode = 62
         versionName = "2.3.0"
         minSdk = 29
