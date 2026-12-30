@@ -79,13 +79,13 @@ jobs:
             .github/workflows/build-moto.yml
           )
           for f in "${KEEP_OURS[@]}"; do
-            git checkout --ours -- "$f" 2>/dev/null || true
+            git checkout HEAD -- "$f" 2>/dev/null || true
             git add "$f" 2>/dev/null || true
           done
 
-          # Take upstream build.gradle.kts, GitHubRelease.kt, and strings.xml, then reapply our minimal transforms
-          git checkout --theirs -- app/build.gradle.kts app/src/main/kotlin/dev/omalauncher/net/GitHubRelease.kt
-          git checkout --theirs -- 'app/src/main/res/values*/strings.xml' 2>/dev/null || true
+          # Take upstream build.gradle.kts, GitHubRelease.kt, and strings.xml directly from upstream tag (works with or without conflicts)
+          git checkout "refs/tags/upstream-$LATEST_TAG" -- app/build.gradle.kts app/src/main/kotlin/dev/omalauncher/net/GitHubRelease.kt
+          git checkout "refs/tags/upstream-$LATEST_TAG" -- 'app/src/main/res/values*/strings.xml' 2>/dev/null || true
 
           python3 - <<'PY'
           import glob, re
@@ -113,7 +113,7 @@ jobs:
               "https://api.github.com/repos/SimonSchubert/omalauncher/releases",
               "https://api.github.com/repos/lev333-loh/omalauncher/releases",
           )
-          assert gs_new != gs, "GitHubRelease.kt URL pattern changed upstream"
+          assert "https://api.github.com/repos/lev333-loh/omalauncher/releases" in gs_new, "GitHubRelease.kt URL pattern changed upstream"
           open(g, "w", encoding="utf-8").write(gs_new)
 
           # 3. strings.xml: rename app_name to m-omalauncher in all locales
