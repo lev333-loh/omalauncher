@@ -24,8 +24,8 @@ android {
 
     defaultConfig {
         applicationId = "dev.omalauncher.moto"
-        versionCode = 6301
-        versionName = "2.4.0.1"
+        versionCode = 6401
+        versionName = "2.5.0.1"
         minSdk = 29
         targetSdk = 37
         ndk { abiFilters += "arm64-v8a" }
