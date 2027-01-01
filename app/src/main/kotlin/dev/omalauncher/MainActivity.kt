@@ -211,11 +211,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        state.windowFocused = hasFocus
         if (hasFocus && application is App) runtime.server.clipboardChanged()
     }
 
     override fun onStart() {
         super.onStart()
+        state.homeStarted = true
         runtime.widgets.homeStarted()
         runtime.screenStarted()
         BrowserPages.started(true)
@@ -232,6 +234,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         away = true
+        state.homeStarted = false
         OmarchyWallpaperService.pausedByHome = false
         state.closeNow()
         runtime.usage.settle()

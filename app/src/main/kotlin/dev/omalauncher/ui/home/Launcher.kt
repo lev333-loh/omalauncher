@@ -145,13 +145,14 @@ private fun DesktopScreen(
             {
                 state.homeCovered ||
                     runtime.widgets.openScreen != null ||
-                    (LauncherStyle.highRefreshRate && (state.drawer.value > 0.01f || state.pull.value > 0.01f))
+                    (LauncherStyle.highRefreshRate && (!state.windowFocused || state.drawer.value > 0.01f || state.pull.value > 0.01f))
             }
         }
     LaunchedEffect(state, runtime) {
         snapshotFlow {
             LauncherStyle.highRefreshRate &&
-                (state.drawer.value > 0.01f || state.pull.value > 0.01f || state.homeMoving() || state.homeCovered || runtime.widgets.openScreen != null)
+                state.homeStarted &&
+                (!state.windowFocused || state.drawer.value > 0.01f || state.pull.value > 0.01f || state.homeMoving() || state.homeCovered || runtime.widgets.openScreen != null)
         }.collect { OmarchyWallpaperService.pausedByHome = it }
     }
     DisposableEffect(Unit) { onDispose { OmarchyWallpaperService.pausedByHome = false } }
