@@ -397,7 +397,7 @@ private class AnimatedWindow(
         }
         val dm = context.getSystemService(DisplayManager::class.java)
         val created =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 val builder =
                     VirtualDisplayConfig.Builder("omalauncher-wallpaper", width, height, dpi)
                         .setSurface(surface)
@@ -405,7 +405,7 @@ private class AnimatedWindow(
                 dm.createVirtualDisplay(builder.build())
             } else {
                 dm.createVirtualDisplay("omalauncher-wallpaper", width, height, dpi, surface, 0)
-            }
+            }) ?: return
         display = created
         presentation = offscreenWindow(context, created.display, owner, content)
     }
