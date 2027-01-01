@@ -76,6 +76,8 @@ jobs:
             app/src/main/res/drawable/ic_launcher_monochrome.xml
             app/src/main/res/drawable-nodpi/wallpaper_thumbnail.png
             app/src/main/res/xml/wallpaper.xml
+            app/src/main/res/values/moto_strings.xml
+            app/src/main/res/values-ru/moto_strings.xml
             .github/workflows/build-moto.yml
           )
           for f in "${KEEP_OURS[@]}"; do
@@ -219,7 +221,7 @@ jobs:
       - name: Assemble signed foss release APK
         id: apk
         run: |
-          ./gradlew :app:assembleFossRelease
+          ./gradlew :app:testFossDebugUnitTest :app:assembleFossRelease
           VERSION_NAME=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts)
           UPSTREAM_TAG=$(cat .moto-upstream-tag 2>/dev/null || echo "main")
           cp app/build/outputs/apk/foss/release/app-foss-release.apk m-omalauncher.apk
@@ -239,7 +241,7 @@ jobs:
         run: |
           TAG="${{ steps.apk.outputs.tag }}"
           UPSTREAM="${{ steps.apk.outputs.upstream }}"
-          NOTES="Personal m-omalauncher build based on SimonSchubert/omalauncher ${UPSTREAM} with Motorola PIN lock screen frosted thumbnail fix (#471)."
+          NOTES="Personal m-omalauncher build based on SimonSchubert/omalauncher ${UPSTREAM} with Motorola PIN lock screen frosted thumbnail fix (#471), high refresh rate toggle, and smooth 120/144 Hz drawer/home swipe fixes."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" m-omalauncher.apk --clobber
           else

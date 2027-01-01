@@ -31,8 +31,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
+import dev.omalauncher.theme.LauncherStyle
 import dev.omalauncher.theme.Palette
+import dev.omalauncher.ui.RefreshRateEffect
 import dev.omalauncher.ui.SystemBarsEffect
+import dev.omalauncher.ui.applyRefreshRate
 import dev.omalauncher.ui.applySystemBars
 import java.util.Collections
 import java.util.WeakHashMap
@@ -62,8 +65,10 @@ abstract class InstantActivity : ComponentActivity() {
 
     protected fun setInstantContent(content: @Composable () -> Unit) {
         applySystemBars(this, Palette.isLight)
+        applyRefreshRate(this, LauncherStyle.highRefreshRate)
         setContent {
             SystemBarsEffect(this)
+            RefreshRateEffect(this)
             if (!hidden) KeyIndicated { LauncherDirection { Box(Modifier.keysRoot()) { content() } } }
         }
     }

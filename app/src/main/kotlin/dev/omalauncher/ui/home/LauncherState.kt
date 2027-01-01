@@ -7,6 +7,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
@@ -115,9 +116,11 @@ class LauncherState {
 
     private var lastDragUp = false
 
-    fun dragBy(fraction: Float) = scope.launch {
-        if (fraction != 0f) lastDragUp = fraction > 0
-        drawer.snapTo((drawer.value + fraction).coerceIn(0f, 1f)) }
+    fun dragBy(fraction: Float) =
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            if (fraction != 0f) lastDragUp = fraction > 0
+            drawer.snapTo((drawer.value + fraction).coerceIn(0f, 1f))
+        }
 
     val pull = Animatable(0f)
 
@@ -130,7 +133,7 @@ class LauncherState {
         pullFromOpen = pull.targetValue > 0.5f
     }
 
-    fun pullBy(fraction: Float) = scope.launch { pull.snapTo((pull.value + fraction).coerceIn(0f, 1f)) }
+    fun pullBy(fraction: Float) = scope.launch(start = CoroutineStart.UNDISPATCHED) { pull.snapTo((pull.value + fraction).coerceIn(0f, 1f)) }
 
     fun settlePull(velocity: Float) {
         val open =

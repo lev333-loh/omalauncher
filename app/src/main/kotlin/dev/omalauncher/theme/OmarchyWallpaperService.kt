@@ -25,10 +25,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -40,6 +42,7 @@ import dev.omalauncher.graphics.decodeForScreen
 import dev.omalauncher.graphics.drawWallpaper
 import dev.omalauncher.graphics.placeWallpaper
 import dev.omalauncher.system.onMainThread
+import dev.omalauncher.widgets.render.LocalHomeCovered
 import dev.omalauncher.widgets.render.OffscreenOwner
 import dev.omalauncher.widgets.WidgetEngine
 import dev.omalauncher.widgets.render.offscreenWindow
@@ -267,8 +270,15 @@ class OmarchyWallpaperService : WallpaperService() {
         @Composable
         private fun Showing() {
             val picture = pictures[place]
+            val paused = remember { { place == WallpaperPlace.Home && pausedByHome } }
             Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(themeColor(colors, "background", Color.BLACK)))) {
-                picture?.animated?.let { key(it) { WallpaperContent(it.instance) } }
+                picture?.animated?.let {
+                    key(it) {
+                        CompositionLocalProvider(LocalHomeCovered provides paused) {
+                            WallpaperContent(it.instance)
+                        }
+                    }
+                }
                 picture?.image?.let { bmp ->
                     val image = bmp.asImageBitmap()
                     Canvas(Modifier.fillMaxSize()) { drawWallpaper(image, offset) }
@@ -295,6 +305,9 @@ class OmarchyWallpaperService : WallpaperService() {
 
     companion object {
         var previewed = WallpaperPlace.Home
+
+        /** Temporarily pauses home's animated wallpaper during active launcher swipes so the shared RenderThread stays at 120/144 Hz. */
+        var pausedByHome by mutableStateOf(false)
 
         private val engines = MutableStateFlow(emptyMap<Engine, Set<WallpaperPlace>>())
 

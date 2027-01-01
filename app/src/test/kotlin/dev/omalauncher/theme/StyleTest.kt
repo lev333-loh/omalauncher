@@ -100,6 +100,17 @@ class StyleTest {
         assertTrue(kept.style[Style.APP_ANIMATION])
     }
 
+    @Test fun highRefreshRateDefaultsOnAndCanBeDisabled() {
+        assertTrue(Style()[Style.HIGH_REFRESH_RATE])
+        val decoded = StyleFile.decode(mapOf("home.high-refresh-rate" to false))
+        assertEquals(emptyList<String>(), decoded.problems)
+        assertFalse(decoded.style[Style.HIGH_REFRESH_RATE])
+        assertEquals(mapOf("home.high-refresh-rate" to false), StyleFile.encode(emptyMap(), decoded.style).filterKeys { it != "version" })
+        val kept = StyleFile.decode(mapOf("home.high-refresh-rate" to "no"), decoded.style)
+        assertEquals(1, kept.problems.size)
+        assertFalse(kept.style[Style.HIGH_REFRESH_RATE])
+    }
+
     @Test fun terminalIsBuiltInUnlessFootPicked() {
         assertTrue(Style()[Style.TERMINAL_BUILT_IN])
         val decoded = StyleFile.decode(mapOf("terminal.built-in" to false))

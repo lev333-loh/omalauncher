@@ -1,5 +1,7 @@
 package dev.omalauncher.ui
 
+import android.os.Build
+import android.view.View
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -9,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -134,6 +137,52 @@ fun applySystemBars(
 fun SystemBarsEffect(activity: androidx.activity.ComponentActivity) {
     val configuration = LocalConfiguration.current
     LaunchedEffect(Palette.isLight, configuration) { applySystemBars(activity, Palette.isLight) }
+}
+
+/** Requests the display's highest refresh rate for the launcher's own windows without changing widget fps limits. */
+fun applyRefreshRate(
+    activity: androidx.activity.ComponentActivity,
+    high: Boolean,
+    contentView: View? = null,
+) {
+    val window = activity.window ?: return
+    val params = window.attributes
+    val display =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            activity.display
+        } else {
+            @Suppress("DEPRECATION")
+            activity.windowManager.defaultDisplay
+        }
+    val bestMode =
+        if (high && display != null) {
+            val current = display.mode
+            display.supportedModes
+                .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+                .maxByOrNull { it.refreshRate }
+        } else {
+            null
+        }
+    val targetModeId = bestMode?.modeId ?: 0
+    val targetRate = bestMode?.refreshRate ?: 0f
+    if (params.preferredDisplayModeId != targetModeId || params.preferredRefreshRate != targetRate) {
+        params.preferredDisplayModeId = targetModeId
+        params.preferredRefreshRate = targetRate
+        window.attributes = params
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+        val category = if (high) View.REQUESTED_FRAME_RATE_CATEGORY_HIGH else View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT
+        window.decorView.setRequestedFrameRate(category)
+        contentView?.setRequestedFrameRate(category)
+    }
+}
+
+@Composable
+fun RefreshRateEffect(activity: androidx.activity.ComponentActivity) {
+    val high = LauncherStyle.highRefreshRate
+    val configuration = LocalConfiguration.current
+    val view = LocalView.current
+    LaunchedEffect(high, configuration, view) { applyRefreshRate(activity, high, view) }
 }
 
 /** A swipe down from the top edge still brings a hidden status bar back for a moment, and the shade. */

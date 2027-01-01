@@ -41,11 +41,14 @@ internal fun UpPanel(
     var focused by remember { mutableStateOf(false) }
     LaunchedEffect(inst, hidden) {
         snapshotFlow { hidden() }.collect { closed ->
-            when {
-                !closed -> runtime.refreshApps()
-                // Compose keeps focus in what's composed but hidden.
-                focused -> focusManager.clearFocus(force = true)
-            }
+            // Compose keeps focus in what's composed but hidden.
+            if (closed && focused) focusManager.clearFocus(force = true)
+        }
+    }
+    LaunchedEffect(inst, state) {
+        snapshotFlow { state.drawer.value >= 1f }.collect { settled ->
+            // Refresh Linux apps once the slide has finished rather than on the first drag frame.
+            if (settled) runtime.refreshApps()
         }
     }
     val bar = remember(state) { { state.query } }

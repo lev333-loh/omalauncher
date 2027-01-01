@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
@@ -76,6 +77,7 @@ import dev.omalauncher.widgets.render.LocalInputFocus
 import dev.omalauncher.widgets.render.LocalMenuOpened
 import dev.omalauncher.ui.EdgeGap
 import dev.omalauncher.theme.LauncherStyle
+import dev.omalauncher.theme.OmarchyWallpaperService
 import dev.omalauncher.ui.LeftToRight
 import dev.omalauncher.ui.Mono
 import dev.omalauncher.theme.Palette
@@ -138,7 +140,21 @@ private fun DesktopScreen(
         }
     }
     if (!state.faceShowing) SystemBarFrames()
-    val covered = remember(state) { { state.homeCovered || runtime.widgets.openScreen != null } }
+    val covered =
+        remember(state, runtime) {
+            {
+                state.homeCovered ||
+                    runtime.widgets.openScreen != null ||
+                    (LauncherStyle.highRefreshRate && (state.drawer.value > 0.01f || state.pull.value > 0.01f))
+            }
+        }
+    LaunchedEffect(state, runtime) {
+        snapshotFlow {
+            LauncherStyle.highRefreshRate &&
+                (state.drawer.value > 0.01f || state.pull.value > 0.01f || state.homeMoving() || state.homeCovered || runtime.widgets.openScreen != null)
+        }.collect { OmarchyWallpaperService.pausedByHome = it }
+    }
+    DisposableEffect(Unit) { onDispose { OmarchyWallpaperService.pausedByHome = false } }
     val backdrop = remember(runtime, state) { Backdrop({ runtime.themes.backdrop }, { state.wallpaperOffset }) }
     CompositionLocalProvider(LocalHomeCovered provides covered, LocalBackdrop provides backdrop) {
         HomeScreen(runtime, state, Modifier.fillMaxSize())
@@ -246,13 +262,40 @@ private fun DesktopScreen(
             .then(if (side != null) Modifier.wrapContentWidth().widthIn(max = ReadingWidth) else Modifier),
     ) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
+            val showBottomBar = !railShown && !state.namingFolder && (!runtime.terminals.typing || runtime.terminals.keyboardLeaving)
+            // Keep RecentStrip overlaid at the bottom of the weight(1f) box instead of changing its layout height:
+            // collapsing RecentStrip inside the outer Column forced BoxWithConstraints and the entire app drawer
+            // to re-measure on the first frame of every swipe up, and re-ran layout on every animation frame.
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (!panelShown) RemovedBar(runtime, state)
+                if (showBottomBar && LauncherStyle.recentApps && !drawerOpen) {
+                    CompositionLocalProvider(LocalBackdrop provides backdrop) {
+                        // Compose's focus search doesn't go between the strip and home's tiles.
+                        RecentStrip(
+                            runtime,
+                            Modifier
+                                .leavesWith(state)
+                                .homeSwipe(runtime, state, enabled = !locked)
+                                .lockedTaps(locked)
+                                .focusRequester(state.stripEntry)
+                                .focusGroup(),
+                            home = state.homeEntry,
+                        )
+                    }
+                }
+            }
             val slide =
-                Modifier.graphicsLayer {
-                    val progress = state.drawer.value
-                    alpha = progress.coerceAtMost(1f)
-                    // ModulateAlpha took a Galaxy Tab A8's slide from 40 ms a frame to 21.
-                    compositingStrategy = CompositingStrategy.ModulateAlpha
-                    translationY = (1f - progress) * size.height * 0.6f
+                remember(state) {
+                    Modifier.graphicsLayer {
+                        val progress = state.drawer.value
+                        alpha = progress.coerceAtMost(1f)
+                        // ModulateAlpha took a Galaxy Tab A8's slide from 40 ms a frame to 21.
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                        translationY = (1f - progress) * size.height * 0.6f
+                    }
                 }
             val release = remember(state) { { state.promptRequest = PromptRequest.Release } }
             // Composing and measuring the drawer's list on each opening held a Galaxy Tab A8's first frame for 120-220 ms.
@@ -267,28 +310,15 @@ private fun DesktopScreen(
             if ((panelShown || drawerKept) && drawer != null) {
                 val keys = if (panelShown) Modifier.holdsKeys(enters = false, traps = false) else Modifier
                 val hidden = remember(state) { { state.drawer.value <= 0.01f } }
+                val shown = remember(state) { { state.drawer.value > 0.01f } }
                 CompositionLocalProvider(LocalMenuOpened provides release, LocalBackdrop provides backdrop) {
-                    UpPanel(runtime, state, drawer, hidden, Modifier.placedWhile { panelShown }.then(slide).then(keys))
+                    UpPanel(runtime, state, drawer, hidden, Modifier.placedWhile(shown).then(slide).then(keys))
                 }
             }
-            if (!panelShown) RemovedBar(runtime, state, Modifier.align(Alignment.BottomCenter))
         }
         if (!railShown && !state.namingFolder && (!runtime.terminals.typing || runtime.terminals.keyboardLeaving)) {
-            Column(Modifier.graphicsLayer { if (!panelShown) translationX = state.barShift() * size.width }) {
+            Column(Modifier.graphicsLayer { if (state.drawer.value <= 0.01f) translationX = state.barShift() * size.width }) {
                 CompositionLocalProvider(LocalBackdrop provides backdrop) {
-                    // Compose's focus search doesn't go between the strip and home's tiles.
-                    if (LauncherStyle.recentApps && !drawerOpen) {
-                        RecentStrip(
-                            runtime,
-                            Modifier
-                                .leavesWith(state)
-                                .homeSwipe(runtime, state, enabled = !locked)
-                                .lockedTaps(locked)
-                                .focusRequester(state.stripEntry)
-                                .focusGroup(),
-                            home = state.homeEntry,
-                        )
-                    }
                     PromptBar(runtime, state, modifier = Modifier.homeSwipe(runtime, state, enabled = !locked).lockedTaps(locked))
                 }
             }
@@ -446,12 +476,10 @@ internal fun Modifier.placedWhile(shown: () -> Boolean): Modifier {
 }
 
 private fun Modifier.leavesWith(state: LauncherState): Modifier =
-    layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints)
-        val height = if (state.drawer.value > 0.01f) 0 else placeable.height
-        layout(placeable.width, height) { placeable.place(0, height - placeable.height) }
-    }.graphicsLayer {
-        val out = (state.drawer.value * 2f).coerceIn(0f, 1f)
+    graphicsLayer {
+        val progress = state.drawer.value
+        if (progress <= 0.01f) translationX = state.barShift() * size.width
+        val out = (progress * 2f).coerceIn(0f, 1f)
         alpha = 1f - out
         translationY = out * size.height
     }

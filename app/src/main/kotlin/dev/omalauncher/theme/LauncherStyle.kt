@@ -125,6 +125,8 @@ object LauncherStyle {
 
     val appAnimation get() = style[Style.APP_ANIMATION]
 
+    val highRefreshRate get() = style[Style.HIGH_REFRESH_RATE]
+
     val emptyPageLeft get() = style[Style.EMPTY_PAGE_LEFT]
 
     val emptyPageRight get() = style[Style.EMPTY_PAGE_RIGHT]

@@ -38,7 +38,10 @@ import dev.omalauncher.ui.keysStartAgain
 import dev.omalauncher.ui.movesFocus
 import dev.omalauncher.ui.home.gestureAction
 import dev.omalauncher.theme.LauncherStyle
+import dev.omalauncher.theme.OmarchyWallpaperService
+import dev.omalauncher.ui.RefreshRateEffect
 import dev.omalauncher.ui.SystemBarsEffect
+import dev.omalauncher.ui.applyRefreshRate
 import dev.omalauncher.ui.applySystemBars
 import dev.omalauncher.ui.showStatusBar
 import dev.omalauncher.ui.home.LauncherRoot
@@ -69,11 +72,13 @@ class MainActivity : ComponentActivity() {
             return
         }
         applySystemBars(this, Palette.isLight)
+        applyRefreshRate(this, LauncherStyle.highRefreshRate)
         runtime.start()
         state.onSettings = { page, homePage -> runtime.openSettings(page, homePage) }
         setContent {
             KeyIndicated { LauncherDirection { LauncherRoot(runtime, state) } }
             SystemBarsEffect(this@MainActivity)
+            RefreshRateEffect(this@MainActivity)
             val fullScreen by remember { derivedStateOf { state.fullScreen && runtime.widgets.openScreen == null } }
             val statusBar = LauncherStyle.style[Style.STATUS_BAR_SHOWN] && !fullScreen
             LaunchedEffect(statusBar) { showStatusBar(this@MainActivity, statusBar) }
@@ -227,6 +232,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         away = true
+        OmarchyWallpaperService.pausedByHome = false
         state.closeNow()
         runtime.usage.settle()
         runtime.widgets.homeStopped()
