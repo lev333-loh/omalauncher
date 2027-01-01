@@ -14,12 +14,15 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.hardware.display.VirtualDisplayConfig
 import android.os.Build
 import android.os.Parcel
 import android.service.wallpaper.WallpaperService
 import android.util.Log
+import android.view.Display
 import android.view.Surface
 import android.view.SurfaceHolder
+import android.view.View
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -114,6 +117,7 @@ class OmarchyWallpaperService : WallpaperService() {
             ThemeStore.changeListeners.add(onThemeChanged)
             stopWatchingLock = watchLock()
             scope.launch { snapshotFlow { LauncherStyle.style.let { it[Style.WALLPAPER] to it[Style.LOCK_WALLPAPER] } }.collect { changes.trySend(Unit) } }
+            scope.launch { snapshotFlow { LauncherStyle.highRefreshRate }.collect { high -> window?.updateFrameRate(high) } }
             scope.launch { for (change in changes) load() }
         }
 
@@ -263,7 +267,9 @@ class OmarchyWallpaperService : WallpaperService() {
             imageSurface?.release()
             imageSurface = null
             val shownOn = window ?: AnimatedWindow(this@OmarchyWallpaperService, scope) { Showing() }.also { window = it }
-            shownOn.attach(surfaceHolder.surface, width, height)
+            val high = LauncherStyle.highRefreshRate
+            shownOn.attach(surfaceHolder.surface, width, height, high)
+            shownOn.updateFrameRate(high)
             shownOn.run(shown)
         }
 
@@ -334,6 +340,32 @@ private fun releasableCopyOf(surface: Surface): Surface {
     }
 }
 
+private fun maxDisplayRefreshRate(context: Context): Float {
+    val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY) ?: return 0f
+    val current = display.mode
+    return display.supportedModes
+        .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+        .maxOfOrNull { it.refreshRate }
+        ?: current.refreshRate
+}
+
+private fun applySurfaceFrameRate(
+    surface: Surface,
+    high: Boolean,
+    maxHz: Float,
+) {
+    if (!surface.isValid) return
+    val rate = if (high && maxHz > 0f) maxHz else 0f
+    try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT, Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+        }
+    } catch (_: Throwable) {
+    }
+}
+
 private class AnimatedWindow(
     private val context: Context,
     private val scope: CoroutineScope,
@@ -344,24 +376,59 @@ private class AnimatedWindow(
     private var presentation: Presentation? = null
     private var stopping: Job? = null
     private var attached: Triple<Surface, Int, Int>? = null
+    private var lastHighRefreshRate: Boolean? = null
 
     fun attach(
         surface: Surface,
         width: Int,
         height: Int,
+        highRefreshRate: Boolean,
     ) {
         val next = Triple(surface, width, height)
         if (next == attached) return
         attached = next
         val dpi = context.resources.displayMetrics.densityDpi
+        val maxHz = maxDisplayRefreshRate(context)
+        applySurfaceFrameRate(surface, highRefreshRate, maxHz)
         display?.let {
             it.resize(width, height, dpi)
             it.surface = surface
             return
         }
-        val created = context.getSystemService(DisplayManager::class.java).createVirtualDisplay("omalauncher-wallpaper", width, height, dpi, surface, 0)
+        val dm = context.getSystemService(DisplayManager::class.java)
+        val created =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val builder =
+                    VirtualDisplayConfig.Builder("omalauncher-wallpaper", width, height, dpi)
+                        .setSurface(surface)
+                if (highRefreshRate && maxHz > 0f) builder.setRequestedRefreshRate(maxHz)
+                dm.createVirtualDisplay(builder.build())
+            } else {
+                dm.createVirtualDisplay("omalauncher-wallpaper", width, height, dpi, surface, 0)
+            }
         display = created
         presentation = offscreenWindow(context, created.display, owner, content)
+    }
+
+    fun updateFrameRate(high: Boolean) {
+        val surface = attached?.first
+        val maxHz = maxDisplayRefreshRate(context)
+        if (surface != null) applySurfaceFrameRate(surface, high, maxHz)
+        if (lastHighRefreshRate == high) return
+        lastHighRefreshRate = high
+        presentation?.window?.let { w ->
+            val params = w.attributes
+            val rate = if (high && maxHz > 0f) maxHz else 0f
+            if (params.preferredRefreshRate != rate) {
+                params.preferredRefreshRate = rate
+                w.attributes = params
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                w.decorView.setRequestedFrameRate(
+                    if (high) View.REQUESTED_FRAME_RATE_CATEGORY_HIGH else View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT,
+                )
+            }
+        }
     }
 
     fun detach() {
