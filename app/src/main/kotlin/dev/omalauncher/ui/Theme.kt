@@ -139,7 +139,7 @@ fun SystemBarsEffect(activity: androidx.activity.ComponentActivity) {
     LaunchedEffect(Palette.isLight, configuration) { applySystemBars(activity, Palette.isLight) }
 }
 
-/** Requests the display's highest refresh rate for the launcher's own windows without changing widget fps limits. */
+/** Android 15+ ARR and OEM display controllers may drop third-party launchers to 60 Hz without an explicit mode and frame-rate vote. */
 fun applyRefreshRate(
     activity: androidx.activity.ComponentActivity,
     high: Boolean,

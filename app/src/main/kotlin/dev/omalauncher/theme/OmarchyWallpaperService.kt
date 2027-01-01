@@ -306,7 +306,7 @@ class OmarchyWallpaperService : WallpaperService() {
     companion object {
         var previewed = WallpaperPlace.Home
 
-        /** Temporarily pauses home's animated wallpaper during active launcher swipes so the shared RenderThread stays at 120/144 Hz. */
+        /** Android runs the wallpaper service on the same RenderThread as MainActivity, so home pauses ticks during active swipes. */
         var pausedByHome by mutableStateOf(false)
 
         private val engines = MutableStateFlow(emptyMap<Engine, Set<WallpaperPlace>>())

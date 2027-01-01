@@ -47,7 +47,6 @@ internal fun UpPanel(
     }
     LaunchedEffect(inst, state) {
         snapshotFlow { state.drawer.value >= 1f }.collect { settled ->
-            // Refresh Linux apps once the slide has finished rather than on the first drag frame.
             if (settled) runtime.refreshApps()
         }
     }

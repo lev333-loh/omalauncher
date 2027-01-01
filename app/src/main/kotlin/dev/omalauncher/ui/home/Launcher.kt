@@ -263,9 +263,7 @@ private fun DesktopScreen(
     ) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val showBottomBar = !railShown && !state.namingFolder && (!runtime.terminals.typing || runtime.terminals.keyboardLeaving)
-            // Keep RecentStrip overlaid at the bottom of the weight(1f) box instead of changing its layout height:
-            // collapsing RecentStrip inside the outer Column forced BoxWithConstraints and the entire app drawer
-            // to re-measure on the first frame of every swipe up, and re-ran layout on every animation frame.
+            // Compose re-measures BoxWithConstraints and the drawer if RecentStrip collapses inside the outer Column during a swipe.
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
